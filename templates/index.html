@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Fake News Detector</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"/>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <!-- jsPDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <!-- html2canvas -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+</head>
+<body>
+
+<!-- ── Animated BG ─────────────────────────────────────────────────────── -->
+<div class="bg-shapes">
+  <div class="shape shape-1"></div>
+  <div class="shape shape-2"></div>
+  <div class="shape shape-3"></div>
+</div>
+
+<!-- ── Top Bar ─────────────────────────────────────────────────────────── -->
+<div class="topbar">
+  <div class="topbar-left">
+    <span class="logo-icon">🔍</span>
+    <span class="topbar-title" data-i18n="appTitle">Fake News Detector</span>
+  </div>
+  <div class="topbar-right">
+    <!-- Language Switcher -->
+    <div class="lang-switcher">
+      <button class="lang-btn active" data-lang="en">EN</button>
+      <button class="lang-btn" data-lang="ta">TA</button>
+      <button class="lang-btn" data-lang="hi">HI</button>
+    </div>
+    <!-- Dark/Light Toggle -->
+    <button class="theme-toggle" id="themeToggle" title="Toggle theme">
+      <span class="theme-icon">🌙</span>
+    </button>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- ── Header ──────────────────────────────────────────────────────────── -->
+  <header class="header">
+    <h1 data-i18n="appTitle">Fake News Detector</h1>
+    <p class="subtitle" data-i18n="subtitle">Powered by Machine Learning · Logistic Regression + TF-IDF</p>
+  </header>
+
+  <!-- ── Stats Cards ─────────────────────────────────────────────────────── -->
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-icon">📊</div>
+      <div class="stat-info">
+        <span class="stat-value" id="statTotal">0</span>
+        <span class="stat-label" data-i18n="statTotal">Total Analyses</span>
+      </div>
+    </div>
+    <div class="stat-card real">
+      <div class="stat-icon">✅</div>
+      <div class="stat-info">
+        <span class="stat-value" id="statReal">0</span>
+        <span class="stat-label" data-i18n="statReal">Real News</span>
+      </div>
+    </div>
+    <div class="stat-card fake">
+      <div class="stat-icon">❌</div>
+      <div class="stat-info">
+        <span class="stat-value" id="statFake">0</span>
+        <span class="stat-label" data-i18n="statFake">Fake News</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Input Card ──────────────────────────────────────────────────────── -->
+  <div class="card input-card">
+    <div class="input-header">
+      <label for="newsText" class="label" data-i18n="inputLabel">Paste your news article below</label>
+      <div class="input-actions">
+        <!-- Mic Button -->
+        <button class="icon-btn mic-btn" id="micBtn" title="Speech to Text">🎤</button>
+      </div>
+    </div>
+
+    <div class="textarea-wrapper">
+      <textarea
+        id="newsText"
+        placeholder="Enter the full news article text here... (Ctrl+Enter to analyze)"
+        rows="8"
+        spellcheck="false"
+      ></textarea>
+      <!-- Highlighted overlay -->
+      <div id="highlightOverlay" class="highlight-overlay"></div>
+    </div>
+
+    <div class="input-footer">
+      <div class="char-info">
+        <span id="charCount" class="char-count">0 characters</span>
+        <span id="charWarning" class="char-warning hidden">Min 30 chars needed</span>
+      </div>
+      <div class="footer-btns">
+        <button class="btn btn-ghost" onclick="clearInput()" data-i18n="btnClear">Clear</button>
+      </div>
+    </div>
+
+    <button id="predictBtn" class="btn btn-primary" onclick="predict()">
+      <span class="btn-text" data-i18n="btnAnalyze">Analyze Article</span>
+      <span class="btn-icon">→</span>
+    </button>
+  </div>
+
+  <!-- ── Loading ─────────────────────────────────────────────────────────── -->
+  <div id="loading" class="loading hidden">
+    <div class="loading-ring">
+      <div></div><div></div><div></div><div></div>
+    </div>
+    <p class="loading-text" data-i18n="analyzing">Analyzing article…</p>
+    <div class="loading-steps">
+      <span class="step active" id="step1">Tokenizing</span>
+      <span class="step-sep">›</span>
+      <span class="step" id="step2">Vectorizing</span>
+      <span class="step-sep">›</span>
+      <span class="step" id="step3">Predicting</span>
+    </div>
+  </div>
+
+  <!-- ── Error ───────────────────────────────────────────────────────────── -->
+  <div id="errorBox" class="error-box hidden">
+    <span class="error-icon">⚠️</span>
+    <span id="errorMsg"></span>
+  </div>
+
+  <!-- ── Result Card ─────────────────────────────────────────────────────── -->
+  <div id="resultCard" class="card result-card hidden">
+
+    <!-- Category Badge -->
+    <div id="categoryBadge" class="category-badge"></div>
+
+    <!-- Badge + Label -->
+    <div id="resultBadge" class="result-badge"></div>
+    <h2 id="resultLabel" class="result-label"></h2>
+    <p id="resultDesc" class="result-desc"></p>
+
+    <!-- Circular Confidence Meter -->
+    <div class="circle-meter-wrap">
+      <svg class="circle-meter" viewBox="0 0 120 120">
+        <circle class="circle-bg" cx="60" cy="60" r="50"/>
+        <circle class="circle-fill" id="circleFill" cx="60" cy="60" r="50"
+                stroke-dasharray="314" stroke-dashoffset="314"/>
+      </svg>
+      <div class="circle-center">
+        <span id="circleValue" class="circle-value">0%</span>
+        <span class="circle-sub">confidence</span>
+      </div>
+    </div>
+
+    <!-- Linear bar (kept for compatibility) -->
+    <div class="confidence-section">
+      <div class="confidence-header">
+        <span data-i18n="confidence">Confidence</span>
+        <span id="confidenceValue" class="confidence-value"></span>
+      </div>
+      <div class="progress-bar">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+    </div>
+
+    <!-- Prob Grid -->
+    <div class="prob-grid">
+      <div class="prob-item real">
+        <span class="prob-icon">✅</span>
+        <span class="prob-label" data-i18n="realNews">Real News</span>
+        <span id="realProb" class="prob-value"></span>
+      </div>
+      <div class="prob-item fake">
+        <span class="prob-icon">❌</span>
+        <span class="prob-label" data-i18n="fakeNews">Fake News</span>
+        <span id="fakeProb" class="prob-value"></span>
+      </div>
+    </div>
+
+    <!-- Suspicious Words -->
+    <div id="suspiciousSection" class="suspicious-section hidden">
+      <div class="suspicious-title">⚠️ Suspicious Words Detected</div>
+      <div id="suspiciousWords" class="suspicious-words"></div>
+    </div>
+
+    <!-- Share Buttons -->
+    <div class="share-row">
+      <span class="share-label" data-i18n="share">Share:</span>
+      <button class="share-btn twitter" onclick="shareTwitter()" title="Share on Twitter">🐦 Twitter</button>
+      <button class="share-btn linkedin" onclick="shareLinkedIn()" title="Share on LinkedIn">💼 LinkedIn</button>
+      <button class="share-btn copy" onclick="copyLink()" title="Copy Link">🔗 Copy</button>
+    </div>
+
+    <!-- Export Buttons -->
+    <div class="export-row">
+      <span class="export-label" data-i18n="export">Export:</span>
+      <button class="export-btn" onclick="exportPDF()" title="Export as PDF">📄 PDF</button>
+      <button class="export-btn" onclick="saveImage()" title="Save as Image">🖼️ Image</button>
+      <button class="export-btn" onclick="exportCSV()" title="Download History CSV">📥 CSV</button>
+    </div>
+  </div>
+
+  <!-- ── Analytics Dashboard ─────────────────────────────────────────────── -->
+  <div class="card dashboard-card" id="dashboardCard">
+    <div class="section-title">📊 <span data-i18n="dashboard">Analytics Dashboard</span></div>
+    <div class="charts-grid">
+      <div class="chart-box">
+        <div class="chart-title" data-i18n="distribution">Distribution</div>
+        <canvas id="pieChart"></canvas>
+      </div>
+      <div class="chart-box">
+        <div class="chart-title" data-i18n="history">History</div>
+        <canvas id="barChart"></canvas>
+      </div>
+    </div>
+    <div class="no-data-msg" id="noDataMsg">Analyze articles to see analytics here.</div>
+  </div>
+
+  <!-- ── Prediction History ──────────────────────────────────────────────── -->
+  <div class="card history-card">
+    <div class="section-header">
+      <div class="section-title">🕒 <span data-i18n="historyTitle">Prediction History</span></div>
+      <button class="btn btn-ghost btn-sm" onclick="clearHistory()" data-i18n="clearHistory">Clear History</button>
+    </div>
+    <div id="historyList" class="history-list">
+      <div class="empty-history" data-i18n="noHistory">No predictions yet. Analyze an article to get started.</div>
+    </div>
+  </div>
+
+  <!-- ── Awareness Section ───────────────────────────────────────────────── -->
+  <div class="card awareness-card">
+    <div class="section-title">💡 <span data-i18n="awarenessTitle">Fake News Awareness Tips</span></div>
+    <div class="tips-grid">
+      <div class="tip-item">
+        <div class="tip-icon">🔍</div>
+        <div class="tip-text">
+          <strong data-i18n="tip1Title">Check the Source</strong>
+          <p data-i18n="tip1">Verify the website's credibility and look for an "About" page.</p>
+        </div>
+      </div>
+      <div class="tip-item">
+        <div class="tip-icon">📅</div>
+        <div class="tip-text">
+          <strong data-i18n="tip2Title">Check the Date</strong>
+          <p data-i18n="tip2">Old news stories are often recirculated as if they are new.</p>
+        </div>
+      </div>
+      <div class="tip-item">
+        <div class="tip-icon">✍️</div>
+        <div class="tip-text">
+          <strong data-i18n="tip3Title">Read Beyond Headlines</strong>
+          <p data-i18n="tip3">Headlines can be misleading. Read the full article carefully.</p>
+        </div>
+      </div>
+      <div class="tip-item">
+        <div class="tip-icon">🌐</div>
+        <div class="tip-text">
+          <strong data-i18n="tip4Title">Cross-Check Sources</strong>
+          <p data-i18n="tip4">Verify the story with multiple reputable news organizations.</p>
+        </div>
+      </div>
+      <div class="tip-item">
+        <div class="tip-icon">😮</div>
+        <div class="tip-text">
+          <strong data-i18n="tip5Title">Watch Your Emotions</strong>
+          <p data-i18n="tip5">Fake news is designed to provoke strong emotional reactions.</p>
+        </div>
+      </div>
+      <div class="tip-item">
+        <div class="tip-icon">🤔</div>
+        <div class="tip-text">
+          <strong data-i18n="tip6Title">Think Critically</strong>
+          <p data-i18n="tip6">Ask yourself: Is this too good (or bad) to be true?</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <p>Built with Flask · Scikit-learn · TF-IDF · Logistic Regression · Chart.js</p>
+  </footer>
+</div>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
